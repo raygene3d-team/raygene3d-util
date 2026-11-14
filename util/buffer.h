@@ -69,11 +69,11 @@ namespace RayGene3D
   public:
     SPtrProperty Export() const
     {
-      return SPtrProperty(new Property({
-          { "stride", SPtrProperty(new Property(uint32_t(sizeof(T)))) },
-          { "length", SPtrProperty(new Property(uint32_t(_raw.AccessBytes().second / sizeof(T)))) },
-          { "binary", SPtrProperty(new Property(_raw.AccessBytes())) }
-        }));
+      return Property::MakeObject({
+          { "stride", std::make_shared<Property>(Property::uint_t(sizeof(T))) },
+          { "length", std::make_shared<Property>(Property::uint_t(_raw.AccessBytes().second / sizeof(T))) },
+          { "binary", std::make_shared<Property>(Property::raw_t(_raw.AccessBytes())) }
+        });
     }
 
     void Import(SPtrProperty property);

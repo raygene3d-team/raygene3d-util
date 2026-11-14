@@ -30,6 +30,17 @@ THE SOFTWARE.
 #pragma once
 #include "../../raygene3d-wrap/base.h"
 
+#include <algorithm>
+#include <cfloat>
+#include <cstddef>
+#include <cstdint>
+#include <cstring>
+#include <limits>
+#include <memory>
+#include <stdexcept>
+#include <type_traits>
+#include <utility>
+
 #define GLM_FORCE_LEFT_HANDED
 #define GLM_FORCE_DEPTH_ZERO_TO_ONE
 #define GLM_FORCE_RADIANS
@@ -49,7 +60,6 @@ THE SOFTWARE.
 
 namespace RayGene3D
 {
-  //struct Raw;
 
   //struct Vertex
   //{
@@ -203,128 +213,198 @@ namespace RayGene3D
 
   class Raw
   {
-  protected:
-    ByteData _bytes{ nullptr, 0 };
+  private:
+    // Returns the byte size of count items of T. Rejects overflow and unsupported types at compile time or runtime.
+    template<typename T>
+    static size_t BytesFor(size_t count)
+    {
+      static_assert(std::is_trivially_copyable<T>::value, "Raw: T must be trivially copyable");
+      static_assert(alignof(T) <= alignof(std::max_align_t), "Raw: T is over-aligned");
+      if (count > std::numeric_limits<size_t>::max() / sizeof(T))
+      {
+        throw std::length_error("raw size overflow");
+      }
+      return count * sizeof(T);
+    }
 
   public:
+    Raw() noexcept = default;
+    explicit Raw(size_t size) { Allocate(size); }
+    explicit Raw(CByteData bytes) { Allocate(bytes.second); SetBytes(bytes); }
+
+    template<typename T>
+    Raw(size_t count, const T& value)
+    {
+      Allocate(BytesFor<T>(count));
+      std::fill_n(reinterpret_cast<T*>(_data.get()), count, value);
+    }
+
+    template<typename T>
+    explicit Raw(const std::pair<const T*, size_t>& items)
+    {
+      if (items.second > 0u && items.first == nullptr)
+      {
+        throw std::invalid_argument("raw: null items");
+      }
+      Allocate(BytesFor<T>(items.second));
+      SetItems(items);
+    }
+
+    Raw(const Raw&) = delete;
+    Raw& operator=(const Raw&) = delete;
+
+    Raw(Raw&& other) noexcept
+      : _data(std::move(other._data))
+      , _size(std::exchange(other._size, 0u))
+    {}
+
+    Raw& operator=(Raw&& other) noexcept
+    {
+      if (this != &other)
+      {
+        _data = std::move(other._data);
+        _size = std::exchange(other._size, 0u);
+      }
+      return *this;
+    }
+
+    ~Raw() = default;
+
+    uint8_t* Data() noexcept { return _data.get(); }
+    const uint8_t* Data() const noexcept { return _data.get(); }
+    size_t Size() const noexcept { return _size; }
+    bool Empty() const noexcept { return _size == 0u; }
+
     void Allocate(size_t size)
     {
-      if (_bytes.first == nullptr && _bytes.second == 0 && size > 0u)
+      if (_data != nullptr)
       {
-        _bytes.first = new uint8_t[size];
-        _bytes.second = size;
+        throw std::logic_error("raw already allocated");
+      }
+
+      if (size > 0u)
+      {
+        _data.reset(new uint8_t[size]);
+        _size = size;
       }
     }
 
-    void Free()
+    void Free() noexcept
     {
-      if (_bytes.first != nullptr && _bytes.second != 0)
-      {
-        delete[] _bytes.first;
-        _bytes = { nullptr, 0 };
-      }
+      _data.reset();
+      _size = 0u;
     }
 
-    //uint8_t* Data() const { return _bytes.first; }
-    //size_t Size() const { return _bytes.second; }
-
-    void SetBytes(CByteData bytes, size_t offset = 0u) const
+    void SetBytes(CByteData bytes, size_t offset = 0u)
     {
-      if (offset > _bytes.second)
+      if (offset > _size || bytes.second > _size - offset)
       {
-        throw std::runtime_error("set bytes failed");
+        throw std::out_of_range("set bytes failed");
       }
 
-      if (bytes.first != nullptr && bytes.second + offset <= _bytes.second)
+      if (bytes.second > 0u)
       {
-        std::memcpy(_bytes.first + offset, bytes.first, bytes.second);
+        if (bytes.first == nullptr)
+        {
+          throw std::invalid_argument("set bytes failed: null source");
+        }
+        std::memcpy(_data.get() + offset, bytes.first, bytes.second);
       }
     }
 
     CByteData GetBytes(size_t offset = 0u) const
     {
-      if (offset > _bytes.second)
+      if (offset > _size)
       {
-        throw std::runtime_error("get bytes failed");
+        throw std::out_of_range("get bytes failed");
       }
 
-      return { _bytes.first + offset, _bytes.second - offset };
+      return { _data.get() + offset, _size - offset };
     }
 
-    ByteData AccessBytes(size_t offset = 0) const
+    ByteData AccessBytes(size_t offset = 0u) const
     {
-      return { _bytes.first + offset, _bytes.second - offset };
-    }
-
-
-    template<typename T> void SetItems(std::pair<const T*, size_t> items, size_t offset = 0u) const
-    {
-      if (offset * sizeof(T) > _bytes.second)
+      if (offset > _size)
       {
-        throw std::runtime_error("set items failed");
+        throw std::out_of_range("access bytes failed");
       }
 
-      const auto item_data = reinterpret_cast<T*>(_bytes.first);
-      const auto item_size = items.second * sizeof(T);
-
-      std::memcpy(item_data + offset, items.first, item_size);
+      return { _data.get() + offset, _size - offset };
     }
 
-    template<typename T> std::pair<const T*, size_t> GetItems(size_t offset = 0u) const
+    template<typename T>
+    void SetItems(std::pair<const T*, size_t> items, size_t offset = 0u) const
     {
-      if (offset * sizeof(T) > _bytes.second)
+      const size_t capacity = _size / sizeof(T);
+      if (offset > capacity || items.second > capacity - offset)
       {
-        throw std::runtime_error("get items failed");
+        throw std::out_of_range("set items failed");
       }
 
-      const auto item_data = reinterpret_cast<const T*>(_bytes.first);
-      const auto item_size = _bytes.second - sizeof(T) * offset;
-
-      return { item_data + offset, item_size / sizeof(T) };
+      if (items.second > 0u)
+      {
+        if (items.first == nullptr)
+        {
+          throw std::invalid_argument("set items failed: null source");
+        }
+        std::memcpy(_data.get() + offset * sizeof(T), items.first, items.second * sizeof(T));
+      }
     }
 
-    template<typename T> void SetItem(const T& item, size_t index)
+    template<typename T>
+    std::pair<const T*, size_t> GetItems(size_t offset = 0u) const
     {
-      if (index * sizeof(T) > _bytes.second)
+      const size_t capacity = _size / sizeof(T);
+      if (offset > capacity)
       {
-        throw std::runtime_error("set item failed");
+        throw std::out_of_range("get items failed");
       }
 
-      reinterpret_cast<T*>(_bytes.first)[index] = item;
+      return { reinterpret_cast<const T*>(_data.get()) + offset, capacity - offset };
     }
 
-    template<typename T> const T& GetItem(size_t index) const
+    template<typename T>
+    void SetItem(const T& item, size_t index)
     {
-      if (index * sizeof(T) > _bytes.second)
+      if (index >= _size / sizeof(T))
       {
-        throw std::runtime_error("get item failed");
+        throw std::out_of_range("set item failed");
       }
 
-      return reinterpret_cast<T*>(_bytes.first)[index];
+      std::memcpy(_data.get() + index * sizeof(T), &item, sizeof(T));
     }
 
-    template<typename T> std::pair<T*, size_t> AccessItems(size_t offset = 0) const
+    // Returned by value to avoid strict-aliasing and alignment UB
+    template<typename T>
+    T GetItem(size_t index) const
     {
-      return { reinterpret_cast<T*>(_bytes.first) + offset, _bytes.second / sizeof(T) - offset };
+      if (index >= _size / sizeof(T))
+      {
+        throw std::out_of_range("get item failed");
+      }
+
+      T item;
+      std::memcpy(&item, _data.get() + index * sizeof(T), sizeof(T));
+      return item;
     }
 
-    //template<typename T> T& operator[](size_t index) 
-    //{
-    //  return reinterpret_cast<T*>(_bytes.first)[index];
-    //}
+    template<typename T>
+    std::pair<T*, size_t> AccessItems(size_t offset = 0u) const
+    {
+      const size_t capacity = _size / sizeof(T);
+      if (offset > capacity)
+      {
+        throw std::out_of_range("access items failed");
+      }
 
-  public:
-    Raw(size_t size = 0) { Allocate(size); }
-    Raw(CByteData bytes) { Allocate(bytes.second); SetBytes(bytes); }
-    template<typename T> Raw(size_t count, T value = {}) { Allocate(count * sizeof(T)); for (size_t i = 0; i < count; ++i) { SetItem(value, i); }}
-    template<typename T> Raw(const std::pair<const T*, size_t>& items) { Allocate(items.second * sizeof(T)); SetItems(items); }
+      return { reinterpret_cast<T*>(_data.get()) + offset, capacity - offset };
+    }
 
-  public:
-    Raw(const Raw& raw) = delete;
-    Raw& operator=(const Raw& raw) = delete;
-    Raw(Raw&& raw) noexcept { std::swap(raw._bytes, _bytes); }
-    Raw& operator=(Raw&& raw) noexcept { std::swap(raw._bytes, _bytes); return *this; }
-    ~Raw() { Free(); }
+  protected:
+    // Raw is the sole owner of its heap storage. Const accessors may write through the pointer
+    // (used by const Set() in TextureArrayLDR/HDR), so the pointer is not made const here.
+    std::unique_ptr<uint8_t[]> _data;
+    size_t _size{ 0u };
   };
 
 

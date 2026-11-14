@@ -1,6 +1,6 @@
 set(NAME raygene3d)
 
-set(UTIL_DIR ${CMAKE_SOURCE_DIR}/${NAME}-util/util)
+set(UTIL_DIR ${CMAKE_CURRENT_SOURCE_DIR}/util)
 set(UTIL_SOURCE
 	${UTIL_DIR}/array.h
 	${UTIL_DIR}/array.cpp
@@ -37,8 +37,8 @@ target_include_directories(${NAME}-util PUBLIC
 IF(WIN32)
 
 ELSE(WIN32)
-target_link_libraries(${NAME}-util PRIVATE
-	optimized -ldl
-	optimized -lpthread
+target_link_libraries(${NAME}-util PUBLIC
+	-ldl
+	-lpthread
 )
 ENDIF(WIN32)

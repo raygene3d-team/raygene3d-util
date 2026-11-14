@@ -105,14 +105,14 @@ namespace RayGene3D
 
   SPtrProperty TextureArrayLDR::Export() const
   {
-    return SPtrProperty(new Property({
-        { "format", SPtrProperty(new Property(uint32_t(_format))) },
-        { "size_x", SPtrProperty(new Property(uint32_t(_size_x))) },
-        { "size_y", SPtrProperty(new Property(uint32_t(_size_y))) },
-        { "levels", SPtrProperty(new Property(uint32_t(_levels))) },
-        { "layers", SPtrProperty(new Property(uint32_t(_layers))) },
-        { "binary", SPtrProperty(new Property(_raw.AccessBytes())) }
-     }));
+        return Property::MakeObject({
+        { "format", Property::MakeUInt(uint32_t(_format)) },
+        { "size_x", Property::MakeUInt(_size_x) },
+        { "size_y", Property::MakeUInt(_size_y) },
+        { "levels", Property::MakeUInt(uint32_t(_levels)) },
+        { "layers", Property::MakeUInt(uint32_t(_layers)) },
+        { "binary", Property::MakeRaw(Property::raw_t(_raw.AccessBytes())) }
+      });
   }
 
   void TextureArrayLDR::Import(SPtrProperty property)
@@ -148,16 +148,16 @@ namespace RayGene3D
     SaveEXR(texels, size_x, size_y, 4, 0, name, nullptr);
   }
 
-  SPtrProperty TextureArrayHDR::Export() const
+    SPtrProperty TextureArrayHDR::Export() const
   {
-    return SPtrProperty(new Property({
-        { "format", SPtrProperty(new Property(uint32_t(_format))) },
-        { "size_x", SPtrProperty(new Property(uint32_t(_size_x))) },
-        { "size_y", SPtrProperty(new Property(uint32_t(_size_y))) },
-        { "levels", SPtrProperty(new Property(uint32_t(_levels))) },
-        { "layers", SPtrProperty(new Property(uint32_t(_layers))) },
-        { "binary", SPtrProperty(new Property(_raw.AccessBytes()))}
-      }));
+    return Property::MakeObject({
+        { "format", std::make_shared<Property>(Property::uint_t(_format)) },
+        { "size_x", std::make_shared<Property>(Property::uint_t(_size_x)) },
+        { "size_y", std::make_shared<Property>(Property::uint_t(_size_y)) },
+        { "levels", std::make_shared<Property>(Property::uint_t(_levels)) },
+        { "layers", std::make_shared<Property>(Property::uint_t(_layers)) },
+        { "binary", std::make_shared<Property>(Property::raw_t(_raw.AccessBytes())) }
+      });
   }
 
   void TextureArrayHDR::Import(SPtrProperty property)

@@ -134,7 +134,7 @@ namespace RayGene3D
     {
       return _stride * layer + Length(_size_x, _size_y, 1u, { 0, level });
     }
-    void Set(size_t layer, size_t level, std::pair<const glm::f32vec4*, size_t> items, size_t offset = 0) const
+        void Set(size_t layer, size_t level, std::pair<const glm::f32vec4*, size_t> items, size_t offset = 0)
     {
       _raw.SetItems<glm::f32vec4>(items, Offset(layer, level) + offset);
     }
@@ -162,7 +162,7 @@ namespace RayGene3D
 
   public:
     TextureArrayHDR(const TextureArrayHDR& raw) = delete;
-    TextureArrayHDR& operator=(const TextureArrayLDR& raw) = delete;
+    TextureArrayHDR& operator=(const TextureArrayHDR& raw) = delete;
     TextureArrayHDR(TextureArrayHDR&& array) noexcept
     {
       std::swap(_raw, array._raw);
