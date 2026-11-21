@@ -50,6 +50,7 @@ namespace RayGene3D
   {
     switch (type)
     {
+      case STORAGE_UNKNOWN: case STORAGE_REMOTE: break;
     case STORAGE_LOCAL:
       storage = std::unique_ptr<Storage>(new LocalStorage());
       break;
