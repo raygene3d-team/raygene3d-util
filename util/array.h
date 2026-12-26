@@ -49,24 +49,26 @@ namespace RayGene3D
   public:
     size_t Levels() const { return _levels; }
     size_t Layers() const { return _layers; }
-    std::pair<uint8_t*, size_t> Bytes(size_t offset = 0) const { return _raw.AccessBytes(offset); }
-    std::pair<glm::u8vec4*, size_t> Items(size_t offset = 0) const { return _raw.AccessItems<glm::u8vec4>(offset); }
+    CByteData Bytes(size_t offset = 0) const { return _raw.GetBytes(offset); }
+    ByteData Bytes(size_t offset = 0) { return _raw.AccessBytes(offset); }
+    std::span<const glm::u8vec4> Items(size_t offset = 0) const { return _raw.GetItems<glm::u8vec4>(offset); }
+    std::span<glm::u8vec4> Items(size_t offset = 0) { return _raw.AccessItems<glm::u8vec4>(offset); }
     
   public:
     size_t constexpr Offset(size_t layer, size_t level) const
     {
       return _stride * layer + Length(_size_x, _size_y, 1u, { 0, level });
     }
-    void Set(size_t layer, size_t level, std::pair<const glm::u8vec4*, size_t> items, size_t offset = 0) const
+    void Set(size_t layer, size_t level, std::span<const glm::u8vec4> items, size_t offset = 0)
     { 
       _raw.SetItems<glm::u8vec4>(items, Offset(layer, level) + offset);
     }
-    std::pair<const glm::u8vec4*, size_t> Get(size_t layer, size_t level, size_t offset = 0) const
+    std::span<const glm::u8vec4> Get(size_t layer, size_t level, size_t offset = 0) const
     {
       return _raw.GetItems<glm::u8vec4>(Offset(layer, level) + offset);
     }
-    void Load(const char* name, size_t layer, size_t lavel = 0) const;
-    void Save(const char* name, size_t layer, size_t lavel = 0) const;
+    void Load(const char* name, size_t layer, size_t level = 0);
+    void Save(const char* name, size_t layer, size_t level = 0) const;
 
   public:
     SPtrProperty Export() const;
@@ -126,24 +128,26 @@ namespace RayGene3D
   public:
     size_t Levels() const { return _levels; }
     size_t Layers() const { return _layers; }
-    std::pair<uint8_t*, size_t> Bytes(size_t offset = 0) const { return _raw.AccessBytes(offset); }
-    std::pair<glm::f32vec4*, size_t> Items(size_t offset = 0) const { return _raw.AccessItems<glm::f32vec4>(offset); }
+    CByteData Bytes(size_t offset = 0) const { return _raw.GetBytes(offset); }
+    ByteData Bytes(size_t offset = 0) { return _raw.AccessBytes(offset); }
+    std::span<const glm::f32vec4> Items(size_t offset = 0) const { return _raw.GetItems<glm::f32vec4>(offset); }
+    std::span<glm::f32vec4> Items(size_t offset = 0) { return _raw.AccessItems<glm::f32vec4>(offset); }
 
   public:
     size_t constexpr Offset(size_t layer, size_t level) const
     {
       return _stride * layer + Length(_size_x, _size_y, 1u, { 0, level });
     }
-        void Set(size_t layer, size_t level, std::pair<const glm::f32vec4*, size_t> items, size_t offset = 0)
+    void Set(size_t layer, size_t level, std::span<const glm::f32vec4> items, size_t offset = 0)
     {
       _raw.SetItems<glm::f32vec4>(items, Offset(layer, level) + offset);
     }
-    std::pair<const glm::f32vec4*, size_t> Get(size_t layer, size_t level, size_t offset = 0) const
+    std::span<const glm::f32vec4> Get(size_t layer, size_t level, size_t offset = 0) const
     {
       return _raw.GetItems<glm::f32vec4>(Offset(layer, level) + offset);
     }
-    void Load(const char* name, size_t layer, size_t lavel = 0) const;
-    void Save(const char* name, size_t layer, size_t lavel = 0) const;
+    void Load(const char* name, size_t layer, size_t level = 0);
+    void Save(const char* name, size_t layer, size_t level = 0) const;
 
   public:
     SPtrProperty Export() const;

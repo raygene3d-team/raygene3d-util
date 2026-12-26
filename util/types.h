@@ -38,6 +38,8 @@ THE SOFTWARE.
 #include <limits>
 #include <memory>
 #include <stdexcept>
+#include <string>
+#include <span>
 #include <type_traits>
 #include <utility>
 
@@ -211,15 +213,23 @@ namespace RayGene3D
   typedef std::pair<uint8_t*, size_t> ByteData;
   typedef std::pair<const uint8_t*, size_t> CByteData;
 
+  template<typename T>
+  concept RawItem = std::is_trivially_copyable_v<T> && !std::is_volatile_v<T>
+    && alignof(T) <= alignof(std::max_align_t);
+
   class Raw
   {
   private:
+    [[noreturn]] static void RangeError(const char* operation, size_t offset, size_t count, size_t capacity)
+    {
+      throw std::out_of_range(std::string("Raw::") + operation + " offset=" + std::to_string(offset)
+        + " count=" + std::to_string(count) + " capacity=" + std::to_string(capacity));
+    }
+
     // Returns the byte size of count items of T. Rejects overflow and unsupported types at compile time or runtime.
-    template<typename T>
+    template<RawItem T>
     static size_t BytesFor(size_t count)
     {
-      static_assert(std::is_trivially_copyable<T>::value, "Raw: T must be trivially copyable");
-      static_assert(alignof(T) <= alignof(std::max_align_t), "Raw: T is over-aligned");
       if (count > std::numeric_limits<size_t>::max() / sizeof(T))
       {
         throw std::length_error("raw size overflow");
@@ -227,19 +237,35 @@ namespace RayGene3D
       return count * sizeof(T);
     }
 
+    // Typed operations require a complete sequence of T. Use bytes for mixed layouts.
+    template<RawItem T>
+    size_t Capacity() const
+    {
+      if (_size % sizeof(T) != 0)
+        throw std::invalid_argument("Raw: byte size " + std::to_string(_size)
+          + " is not divisible by item size " + std::to_string(sizeof(T)));
+      return _size / sizeof(T);
+    }
+
   public:
     Raw() noexcept = default;
     explicit Raw(size_t size) { Allocate(size); }
-    explicit Raw(CByteData bytes) { Allocate(bytes.second); SetBytes(bytes); }
+    explicit Raw(CByteData bytes)
+    {
+      if (bytes.second && !bytes.first)
+        throw std::invalid_argument("Raw: null byte source");
+      Allocate(bytes.second);
+      SetBytes(bytes);
+    }
 
-    template<typename T>
+    template<RawItem T>
     Raw(size_t count, const T& value)
     {
       Allocate(BytesFor<T>(count));
       std::fill_n(reinterpret_cast<T*>(_data.get()), count, value);
     }
 
-    template<typename T>
+    template<RawItem T>
     explicit Raw(const std::pair<const T*, size_t>& items)
     {
       if (items.second > 0u && items.first == nullptr)
@@ -299,7 +325,7 @@ namespace RayGene3D
     {
       if (offset > _size || bytes.second > _size - offset)
       {
-        throw std::out_of_range("set bytes failed");
+        RangeError("SetBytes", offset, bytes.second, _size);
       }
 
       if (bytes.second > 0u)
@@ -308,7 +334,7 @@ namespace RayGene3D
         {
           throw std::invalid_argument("set bytes failed: null source");
         }
-        std::memcpy(_data.get() + offset, bytes.first, bytes.second);
+        std::memmove(_data.get() + offset, bytes.first, bytes.second);
       }
     }
 
@@ -316,29 +342,29 @@ namespace RayGene3D
     {
       if (offset > _size)
       {
-        throw std::out_of_range("get bytes failed");
+        RangeError("GetBytes", offset, 0, _size);
       }
 
       return { _data.get() + offset, _size - offset };
     }
 
-    ByteData AccessBytes(size_t offset = 0u) const
+    ByteData AccessBytes(size_t offset = 0u)
     {
       if (offset > _size)
       {
-        throw std::out_of_range("access bytes failed");
+        RangeError("AccessBytes", offset, 0, _size);
       }
 
       return { _data.get() + offset, _size - offset };
     }
 
-    template<typename T>
-    void SetItems(std::pair<const T*, size_t> items, size_t offset = 0u) const
+    template<RawItem T>
+    void SetItems(std::pair<const T*, size_t> items, size_t offset = 0u)
     {
-      const size_t capacity = _size / sizeof(T);
+      const size_t capacity = Capacity<T>();
       if (offset > capacity || items.second > capacity - offset)
       {
-        throw std::out_of_range("set items failed");
+        RangeError("SetItems", offset, items.second, capacity);
       }
 
       if (items.second > 0u)
@@ -347,62 +373,71 @@ namespace RayGene3D
         {
           throw std::invalid_argument("set items failed: null source");
         }
-        std::memcpy(_data.get() + offset * sizeof(T), items.first, items.second * sizeof(T));
+        std::memmove(_data.get() + offset * sizeof(T), items.first, items.second * sizeof(T));
       }
     }
 
-    template<typename T>
-    std::pair<const T*, size_t> GetItems(size_t offset = 0u) const
+    // Copy directly from a span returned by GetItems().
+    template<RawItem T, size_t Extent>
+    void SetItems(std::span<const T, Extent> items, size_t offset = 0u)
     {
-      const size_t capacity = _size / sizeof(T);
+      SetItems<T>({ items.data(), items.size() }, offset);
+    }
+
+    // Views borrow storage. Use only for live, compatible T objects and discard
+    // before freeing or replacing storage. An end offset yields an empty view.
+    template<RawItem T = uint8_t>
+    std::span<const T> GetItems(size_t offset = 0u) const
+    {
+      const size_t capacity = Capacity<T>();
       if (offset > capacity)
       {
-        throw std::out_of_range("get items failed");
+        RangeError("GetItems", offset, 0, capacity);
       }
 
       return { reinterpret_cast<const T*>(_data.get()) + offset, capacity - offset };
     }
 
-    template<typename T>
+    template<RawItem T>
     void SetItem(const T& item, size_t index)
     {
-      if (index >= _size / sizeof(T))
+      const size_t capacity = Capacity<T>();
+      if (index >= capacity)
       {
-        throw std::out_of_range("set item failed");
+        RangeError("SetItem", index, 1, capacity);
       }
 
-      std::memcpy(_data.get() + index * sizeof(T), &item, sizeof(T));
+      std::memmove(_data.get() + index * sizeof(T), std::addressof(item), sizeof(T));
     }
 
     // Returned by value to avoid strict-aliasing and alignment UB
-    template<typename T>
+    template<RawItem T>
     T GetItem(size_t index) const
     {
-      if (index >= _size / sizeof(T))
+      const size_t capacity = Capacity<T>();
+      if (index >= capacity)
       {
-        throw std::out_of_range("get item failed");
+        RangeError("GetItem", index, 1, capacity);
       }
 
       T item;
-      std::memcpy(&item, _data.get() + index * sizeof(T), sizeof(T));
+      std::memcpy(std::addressof(item), _data.get() + index * sizeof(T), sizeof(T));
       return item;
     }
 
-    template<typename T>
-    std::pair<T*, size_t> AccessItems(size_t offset = 0u) const
+    template<RawItem T = uint8_t>
+    std::span<T> AccessItems(size_t offset = 0u)
     {
-      const size_t capacity = _size / sizeof(T);
+      const size_t capacity = Capacity<T>();
       if (offset > capacity)
       {
-        throw std::out_of_range("access items failed");
+        RangeError("AccessItems", offset, 0, capacity);
       }
 
       return { reinterpret_cast<T*>(_data.get()) + offset, capacity - offset };
     }
 
-  protected:
-    // Raw is the sole owner of its heap storage. Const accessors may write through the pointer
-    // (used by const Set() in TextureArrayLDR/HDR), so the pointer is not made const here.
+  private:
     std::unique_ptr<uint8_t[]> _data;
     size_t _size{ 0u };
   };

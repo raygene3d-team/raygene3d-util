@@ -27,74 +27,20 @@ THE SOFTWARE.
 ================================================================================*/
 
 #include "local_storage.h"
+#include "../property.h"
 
 namespace RayGene3D
 {
   void LocalStorage::Save(const std::string& alias, const std::shared_ptr<Property>& property)
   {
-    std::map<std::shared_ptr<Property>, std::string> binaries;
-    auto json = Property::ToJSON(property, binaries);
-
-    try
-    {
-      std::string file_name = folder + '/' + alias + std::string(".json");
-      std::ofstream file_stream(file_name, std::ios::out);
-      file_stream << std::setw(4) << json << std::endl;
-      file_stream.close();
-    }
-    catch (std::exception e)
-    {
-      return;
-    }
-
-
-    for (auto& [key, value] : binaries)
-    {
-      std::string file_name = folder + '/' + alias + value;
-      std::ofstream file_stream(file_name, std::ios::out | std::ios::binary);
-
-      const auto [byte, size] = key->GetRawBytes(0);
-      file_stream.write(reinterpret_cast<const char*>(byte), size);
-      file_stream.close();
-    }
+    PropertyIO::Save(folder, folder, alias, property);
   }
 
   void LocalStorage::Load(const std::string& alias, std::shared_ptr<Property>& property) const
   {
-    nlohmann::json json;
-
-    try
-    {
-      std::string file_name = folder + '/' + alias + std::string(".json");
-      std::ifstream file_stream(file_name, std::ios::in);
-      file_stream >> std::setw(4) >> json;
-      file_stream.close();
-    }
-    catch (std::exception e)
-    {
+    if (!std::filesystem::exists(std::filesystem::path(folder) / (alias + ".json")))
       return;
-    }
 
-    std::map<std::shared_ptr<Property>, std::string> binaries;
-    property = Property::FromJSON(json, binaries);
-
-    for (auto& [key, value] : binaries)
-    {
-      std::string file_name = folder + '/' + alias + value;
-      std::ifstream file_stream(file_name, std::ios::in | std::ios::binary);
-
-      file_stream.seekg(0, std::ios::end);
-      const size_t size = file_stream.tellg();
-      file_stream.seekg(0, std::ios::beg);
-
-      auto data = new uint8_t[size];
-      file_stream.read(reinterpret_cast<char*>(data), size);
-      file_stream.close();
-
-      key->AllocateRaw(size);
-      key->SetRawBytes({ data, size }, 0);
-
-      delete[] data;
-    }
+    property = PropertyIO::Load(folder, folder, alias);
   }
 }

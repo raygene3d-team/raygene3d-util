@@ -33,6 +33,7 @@ THE SOFTWARE.
 #include <cstddef>
 #include <cstdint>
 #include <initializer_list>
+#include <ios>
 #include <map>
 #include <memory>
 #include <string>
@@ -114,7 +115,8 @@ namespace RayGene3D
     explicit Property(real_t value) : _value(value) {}
     explicit Property(sint_t value) : _value(value) {}
     explicit Property(uint_t value) : _value(value) {}
-    explicit Property(const char* value) : _value(string_t(value)) {}
+    // Prevent C strings from selecting the bool constructor.
+    explicit Property(const char*) = delete;
     explicit Property(const string_t& value) : _value(value) {}
     explicit Property(string_t&& value) : _value(std::move(value)) {}
     explicit Property(object_t&& value) : _value(std::move(value)) {}
@@ -149,11 +151,12 @@ namespace RayGene3D
     const string_t& GetString() const { return std::get<string_t>(_value); }
 
     // ---- Object ----
+    // Child lookups return owning handles that survive container changes.
     // GetObjectItem throws std::out_of_range if the key is missing. Use FindObjectItem for a non-throwing lookup.
-    const std::shared_ptr<Property>& GetObjectItem(const std::string& name) const { return std::get<object_t>(_value).at(name); }
+    std::shared_ptr<Property> GetObjectItem(const std::string& name) const { return std::get<object_t>(_value).at(name); }
     void SetObjectItem(const std::string& name, const std::shared_ptr<Property>& property) { std::get<object_t>(_value)[name] = property; }
-    // Non-throwing lookup: returns nullptr if the key is absent or the property is not an object.
-    const std::shared_ptr<Property>* FindObjectItem(const std::string& name) const noexcept
+    // An absent key, null child or non-object returns nullptr. HasObjectItem distinguishes null from absent.
+    std::shared_ptr<Property> FindObjectItem(const std::string& name) const noexcept
     {
       const auto* object = TryGet<object_t>();
       if (object == nullptr)
@@ -161,7 +164,7 @@ namespace RayGene3D
         return nullptr;
       }
       const auto it = object->find(name);
-      return it != object->end() ? &it->second : nullptr;
+      return it != object->end() ? it->second : nullptr;
     }
     bool HasObjectItem(const std::string& name) const
     {
@@ -174,7 +177,7 @@ namespace RayGene3D
     // ---- Array ----
     // GetArrayItem and SetArrayItem throw std::out_of_range for an invalid index.
     // Slots created by ResizeArray() are null until they are assigned.
-    const std::shared_ptr<Property>& GetArrayItem(size_t index) const { return std::get<array_t>(_value).at(index); }
+    std::shared_ptr<Property> GetArrayItem(size_t index) const { return std::get<array_t>(_value).at(index); }
     void SetArrayItem(size_t index, const std::shared_ptr<Property>& property) { std::get<array_t>(_value).at(index) = property; }
     void PushBackArrayItem(const std::shared_ptr<Property>& property) { std::get<array_t>(_value).push_back(property); }
     size_t GetArraySize() const { return std::get<array_t>(_value).size(); }
@@ -189,9 +192,13 @@ namespace RayGene3D
     void SetRawBytes(std::pair<const uint8_t*, size_t> bytes, size_t offset = 0u) { std::get<raw_t>(_value).SetBytes(bytes, offset); }
     std::pair<const uint8_t*, size_t> GetRawBytes(size_t offset = 0u) const { return std::get<raw_t>(_value).GetBytes(offset); }
     std::pair<uint8_t*, size_t> AccessRawBytes() { return std::get<raw_t>(_value).AccessBytes(); }
-    template<typename T> void SetRawItems(std::pair<const T*, size_t> items, size_t offset = 0u) { std::get<raw_t>(_value).SetItems<T>(items, offset); }
-    template<typename T> std::pair<const T*, size_t> GetRawItems(size_t offset = 0u) const { return std::get<raw_t>(_value).GetItems<T>(offset); }
-    template<typename T> std::pair<T*, size_t> AccessRawItems() { return std::get<raw_t>(_value).AccessItems<T>(); }
+    template<RawItem T> void SetRawItem(const T& item, size_t index) { GetRaw().SetItem<T>(item, index); }
+    template<RawItem T> T GetRawItem(size_t index) const { return GetRaw().GetItem<T>(index); }
+    template<RawItem T> void SetRawItems(std::pair<const T*, size_t> items, size_t offset = 0u) { GetRaw().SetItems<T>(items, offset); }
+    // Copy directly from a span returned by GetRawItems().
+    template<RawItem T, size_t Extent> void SetRawItems(std::span<const T, Extent> items, size_t offset = 0u) { GetRaw().SetItems(items, offset); }
+    template<RawItem T = uint8_t> std::span<const T> GetRawItems(size_t offset = 0u) const { return GetRaw().GetItems<T>(offset); }
+    template<RawItem T = uint8_t> std::span<T> AccessRawItems(size_t offset = 0u) { return GetRaw().AccessItems<T>(offset); }
 
     // Transfers ownership of the payload into this property. The source is left empty.
     void SetRaw(Raw&& raw) { std::get<raw_t>(_value) = std::move(raw); }
@@ -201,6 +208,7 @@ namespace RayGene3D
     Raw TakeRaw() { return std::move(std::get<raw_t>(_value)); }
 
     // ---- Vector/matrix conversions (array-of-scalars representation) ----
+    // Component writes detach shared children and preserve any trailing slots.
     void FromFMat3x4(const glm::f32mat3x4& mat);
     void FromFVec4(const glm::f32vec4& vec);
     void FromFVec3(const glm::f32vec3& vec);
@@ -247,10 +255,9 @@ namespace RayGene3D
     static std::shared_ptr<Property> MakeUVec4(const glm::u32vec4& vec);
 
   public:
-    // ToJSON writes every object and array, including empty ones. Raw payloads are
-    // replaced by their MD5-derived file name and collected in binaries.
-    // FromJSON rebuilds the tree. Hash strings are only restored as RAW when they are
-    // registered in binaries; otherwise they stay plain strings.
+    // ToJSON writes version 2. FromJSON also reads unversioned legacy documents.
+    // Both register external payloads in binaries. ParseJSON reads plain JSON.
+    // Logical nesting is limited to 128 levels. ToJSON rejects cycles.
     static nlohmann::json ToJSON(const std::shared_ptr<Property>& property, std::map<std::shared_ptr<Property>, std::string>& binaries);
     static std::shared_ptr<Property> FromJSON(const nlohmann::json& node, std::map<std::shared_ptr<Property>, std::string>& binaries);
   };
@@ -276,4 +283,13 @@ namespace RayGene3D
 
   void SaveProperty(const std::string& directory, const std::string& name, const std::shared_ptr<Property>& root);
   std::shared_ptr<Property> LoadProperty(const std::string& directory, const std::string& name);
+
+  namespace PropertyIO
+  {
+    std::streamsize CheckSize(uintmax_t size, uint64_t& remaining, const std::string& name);
+
+    // LocalStorage keeps blobs beside the manifest. SaveProperty uses cache/ instead.
+    void Save(const std::string& directory, const std::string& cache, const std::string& name, const SPtrProperty& root);
+    SPtrProperty Load(const std::string& directory, const std::string& cache, const std::string& name);
+  }
 }

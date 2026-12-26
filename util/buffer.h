@@ -40,21 +40,28 @@ namespace RayGene3D
 
   public:
     size_t Stride() const { return sizeof(T); }
-    size_t Length() const { return _raw.GetItems<T>().second; }
+    size_t Length() const { return _raw.GetItems<T>().size(); }
     std::pair<uint8_t*, size_t> Bytes() { return _raw.AccessBytes(); }
-    std::pair<T*, size_t> Items() { return _raw.AccessItems<T>(); }
+    std::span<T> Items() { return _raw.AccessItems<T>(); }
     
 
   public:
-    T& operator[](size_t index) { return *_raw.AccessItems<T>(index).first; }
+    T& operator[](size_t index)
+    {
+      auto items = _raw.AccessItems<T>();
+      if (index >= items.size()) throw std::out_of_range("StructureBuffer index exceeds length");
+      return items[index];
+    }
+    T operator[](size_t index) const { return _raw.GetItem<T>(index); }
     void Set(std::pair<const T*, size_t> items, size_t offset = 0) { _raw.SetItems<T>(items, offset); }
-    std::pair<const T*, size_t> Get(size_t offset = 0) const { return _raw.GetItems<T>(offset); }
+    std::span<const T> Get(size_t offset = 0) const { return _raw.GetItems<T>(offset); }
 
   public:
     void Resize(size_t count, T value = {})
     { 
       auto raw = Raw(count, value);
-      raw.SetItems<T>({ _raw.GetItems<T>().first, std::min(_raw.GetItems<T>().second, count) });
+      const auto items = _raw.GetItems<T>();
+      raw.SetItems(items.first(std::min(items.size(), count)));
       std::swap(raw, _raw);
     }
     
@@ -71,8 +78,8 @@ namespace RayGene3D
     {
       return Property::MakeObject({
           { "stride", std::make_shared<Property>(Property::uint_t(sizeof(T))) },
-          { "length", std::make_shared<Property>(Property::uint_t(_raw.AccessBytes().second / sizeof(T))) },
-          { "binary", std::make_shared<Property>(Property::raw_t(_raw.AccessBytes())) }
+          { "length", std::make_shared<Property>(Property::uint_t(Length())) },
+          { "binary", std::make_shared<Property>(Property::raw_t(_raw.GetBytes())) }
         });
     }
 

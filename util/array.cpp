@@ -53,29 +53,33 @@ namespace RayGene3D
     }
     else
     {
-      stbir_resize_uint8(reinterpret_cast<const uint8_t*>(src_texels), src_size_y, src_size_y, 0,
+      stbir_resize_uint8(reinterpret_cast<const uint8_t*>(src_texels), src_size_x, src_size_y, 0,
         reinterpret_cast<uint8_t*>(dst_texels), dst_size_x, dst_size_y, 0, 4);
     }
   }
 
   void ResizeHDR(const glm::f32vec4* src_texels, uint32_t src_size_x, uint32_t src_size_y,
-    glm::f32vec4* dst_texels, uint32_t dst_size_x, uint32_t dst_size_y, float exp)
+    glm::f32vec4* dst_texels, uint32_t dst_size_x, uint32_t dst_size_y, float /*exp*/)
   {
-    stbir_resize_float(reinterpret_cast<const float*>(src_texels), src_size_y, src_size_y, 0,
+    stbir_resize_float(reinterpret_cast<const float*>(src_texels), src_size_x, src_size_y, 0,
       reinterpret_cast<float*>(dst_texels), dst_size_x, dst_size_y, 0, 4);
   }
 
-  void TextureArrayLDR::Load(const char* name, size_t layer, size_t level) const
+  void TextureArrayLDR::Load(const char* name, size_t layer, size_t level)
   {
+    if (layer >= _layers || level >= _levels)
+      throw std::out_of_range("texture layer or mip level out of range");
+    auto dst = Items(Offset(layer, level));
     auto src_size_x = 0;
     auto src_size_y = 0;
-    auto src_stride = 0;
-    auto src_texels = stbi_load(name, &src_size_x, &src_size_y, &src_stride, STBI_default);
+    auto src_texels = stbi_load(name, &src_size_x, &src_size_y, nullptr, STBI_rgb_alpha);
+    if (!src_texels)
+      throw std::runtime_error("failed to load LDR texture");
 
     auto dst_size_x = Mip(_size_x, level);
     auto dst_size_y = Mip(_size_y, level);
     auto dst_stride = 4;
-    auto dst_texels = reinterpret_cast<uint8_t*>(Items(Offset(layer, level)).first);
+    auto dst_texels = reinterpret_cast<uint8_t*>(dst.data());
 
     if (_format == Format::FORMAT_R8G8B8A8_SRGB)
     {
@@ -94,7 +98,7 @@ namespace RayGene3D
     const auto ext = ExtractExtension(name);
     const auto size_x = Mip(_size_x, level);
     const auto size_y = Mip(_size_y, level);
-    const auto texels = Get(layer, level).first;
+    const auto texels = Get(layer, level).data();
     const auto stride = Stride(_format);
 
     if (ext == "png") stbi_write_png(name, size_x, size_y, 4, texels, stride * size_x); else
@@ -111,28 +115,31 @@ namespace RayGene3D
         { "size_y", Property::MakeUInt(_size_y) },
         { "levels", Property::MakeUInt(uint32_t(_levels)) },
         { "layers", Property::MakeUInt(uint32_t(_layers)) },
-        { "binary", Property::MakeRaw(Property::raw_t(_raw.AccessBytes())) }
+        { "binary", Property::MakeRaw(Property::raw_t(_raw.GetBytes())) }
       });
   }
 
-  void TextureArrayLDR::Import(SPtrProperty property)
+  void TextureArrayLDR::Import(SPtrProperty)
   {
   }
 
 
 
-  void TextureArrayHDR::Load(const char* name, size_t layer, size_t level) const
+  void TextureArrayHDR::Load(const char* name, size_t layer, size_t level)
   {
+    if (layer >= _layers || level >= _levels)
+      throw std::out_of_range("texture layer or mip level out of range");
+    auto dst = Items(Offset(layer, level));
     auto src_size_x = 0;
     auto src_size_y = 0;
-    auto src_stride = 4;
-    float* src_texels = nullptr; // stbi_loadf(path.c_str(), &extent_x, &extent_y, &channels, STBI_default);
-    LoadEXR(&src_texels, &src_size_x, &src_size_y, name, nullptr);
+    float* src_texels = nullptr;
+    if (LoadEXR(&src_texels, &src_size_x, &src_size_y, name, nullptr) != TINYEXR_SUCCESS || !src_texels)
+      throw std::runtime_error("failed to load HDR texture");
 
     auto dst_size_x = Mip(_size_x, level);
     auto dst_size_y = Mip(_size_y, level);
     auto dst_stride = 4;
-    auto dst_texels = reinterpret_cast<float*>(Items(Offset(layer, level)).first);
+    auto dst_texels = reinterpret_cast<float*>(dst.data());
     stbir_resize_float(src_texels, src_size_x, src_size_y, 0, dst_texels, dst_size_x, dst_size_y, 0, dst_stride);
 
     free (src_texels);
@@ -142,13 +149,12 @@ namespace RayGene3D
   {
     const auto size_x = Mip(_size_x, level);
     const auto size_y = Mip(_size_y, level);
-    const auto texels = reinterpret_cast<const float*>(Get(layer, level).first);
-    const auto stride = Stride(_format);
+    const auto texels = reinterpret_cast<const float*>(Get(layer, level).data());
 
     SaveEXR(texels, size_x, size_y, 4, 0, name, nullptr);
   }
 
-    SPtrProperty TextureArrayHDR::Export() const
+  SPtrProperty TextureArrayHDR::Export() const
   {
     return Property::MakeObject({
         { "format", std::make_shared<Property>(Property::uint_t(_format)) },
@@ -156,11 +162,11 @@ namespace RayGene3D
         { "size_y", std::make_shared<Property>(Property::uint_t(_size_y)) },
         { "levels", std::make_shared<Property>(Property::uint_t(_levels)) },
         { "layers", std::make_shared<Property>(Property::uint_t(_layers)) },
-        { "binary", std::make_shared<Property>(Property::raw_t(_raw.AccessBytes())) }
+        { "binary", std::make_shared<Property>(Property::raw_t(_raw.GetBytes())) }
       });
   }
 
-  void TextureArrayHDR::Import(SPtrProperty property)
+  void TextureArrayHDR::Import(SPtrProperty)
   {
 
   }
