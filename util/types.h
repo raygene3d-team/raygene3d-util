@@ -139,7 +139,7 @@ namespace RayGene3D
     glm::f32vec3 aabb_min{ FLT_MAX, FLT_MAX, FLT_MAX };
     uint32_t index{ uint32_t(-1) };
     glm::f32vec3 aabb_max{-FLT_MAX,-FLT_MAX,-FLT_MAX };
-    uint32_t flags{ 0 };
+    uint32_t atlas{ uint32_t(-1) };
 
     glm::f32vec3 bs_center{ 0.0f, 0.0f, 0.0f };
     float bs_raduis{ FLT_MAX };
