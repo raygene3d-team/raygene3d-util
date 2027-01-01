@@ -61,9 +61,7 @@ namespace RayGene3D
     virtual void Load(const std::string& alias, std::shared_ptr<Property>& property) const = 0;
 
   public:
-    void Initialize() override = 0;
     void Use() override = 0;
-    void Discard() override = 0;
 
   public:
     Storage(const std::string& name) 

@@ -41,6 +41,8 @@ THE SOFTWARE.
 #define TINYEXR_IMPLEMENTATION
 #include <tinyexr/tinyexr.h>
 
+#include "../../raygene3d-wrap/handle.h"
+
 namespace RayGene3D
 {
   void ResizeLDR(const glm::u8vec4* src_texels, uint32_t src_size_x, uint32_t src_size_y,
@@ -72,7 +74,8 @@ namespace RayGene3D
     auto dst = Items(Offset(layer, level));
     auto src_size_x = 0;
     auto src_size_y = 0;
-    auto src_texels = stbi_load(name, &src_size_x, &src_size_y, nullptr, STBI_rgb_alpha);
+    using STBImageHandle = UniqueHandle<unsigned char*, stbi_image_free>;
+    STBImageHandle src_texels(stbi_load(name, &src_size_x, &src_size_y, nullptr, STBI_rgb_alpha));
     if (!src_texels)
       throw std::runtime_error("failed to load LDR texture");
 
@@ -83,14 +86,14 @@ namespace RayGene3D
 
     if (_format == Format::FORMAT_R8G8B8A8_SRGB)
     {
-      stbir_resize_uint8_srgb(src_texels, src_size_x, src_size_y, 0, dst_texels, dst_size_x, dst_size_y, 0, dst_stride, 3, 0);
+      stbir_resize_uint8_srgb(src_texels.get(), src_size_x, src_size_y, 0, dst_texels, dst_size_x, dst_size_y, 0, dst_stride, 3, 0);
     }
     else
     {
-      stbir_resize_uint8(src_texels, src_size_x, src_size_y, 0, dst_texels, dst_size_x, dst_size_y, 0, dst_stride);
+      stbir_resize_uint8(src_texels.get(), src_size_x, src_size_y, 0, dst_texels, dst_size_x, dst_size_y, 0, dst_stride);
     }
 
-    stbi_image_free(src_texels);
+
    }
 
   void TextureArrayLDR::Save(const char* name, size_t layer, size_t level) const
@@ -132,17 +135,19 @@ namespace RayGene3D
     auto dst = Items(Offset(layer, level));
     auto src_size_x = 0;
     auto src_size_y = 0;
-    float* src_texels = nullptr;
-    if (LoadEXR(&src_texels, &src_size_x, &src_size_y, name, nullptr) != TINYEXR_SUCCESS || !src_texels)
+    using EXRImageHandle = UniqueHandle<float*, std::free>;
+    float* data = nullptr;
+    if (LoadEXR(&data, &src_size_x, &src_size_y, name, nullptr) != TINYEXR_SUCCESS || !data)
       throw std::runtime_error("failed to load HDR texture");
+    EXRImageHandle src_texels(data);
 
     auto dst_size_x = Mip(_size_x, level);
     auto dst_size_y = Mip(_size_y, level);
     auto dst_stride = 4;
     auto dst_texels = reinterpret_cast<float*>(dst.data());
-    stbir_resize_float(src_texels, src_size_x, src_size_y, 0, dst_texels, dst_size_x, dst_size_y, 0, dst_stride);
+    stbir_resize_float(src_texels.get(), src_size_x, src_size_y, 0, dst_texels, dst_size_x, dst_size_y, 0, dst_stride);
 
-    free (src_texels);
+
   }
 
   void TextureArrayHDR::Save(const char* name, size_t layer, size_t level) const

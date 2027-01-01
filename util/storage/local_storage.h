@@ -40,9 +40,7 @@ namespace RayGene3D
     void Load(const std::string& alias, std::shared_ptr<Property>& property) const override;
 
   public:
-    void Initialize() override {};
     void Use() override {};
-    void Discard() override {};
 
   public:
     LocalStorage()

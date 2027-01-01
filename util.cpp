@@ -32,15 +32,7 @@ THE SOFTWARE.
 
 namespace RayGene3D
 {
-  void Util::Initialize()
-  {
-  }
-
   void Util::Use()
-  {
-  }
-
-  void Util::Discard()
   {
   }
 

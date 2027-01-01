@@ -51,9 +51,7 @@ namespace RayGene3D
     std::list<std::weak_ptr<Property>> properties;
 
   public:
-    void Initialize() override;
     void Use() override;
-    void Discard() override;
 
   public:
     const std::unique_ptr<Storage>& GetStorage() { return storage; }
